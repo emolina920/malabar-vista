@@ -1147,8 +1147,8 @@
   </div>
   <div class="mv-stats-grid">
     <div class="mv-stat">
-      <div class="mv-stat-num" id="cnt-val">0%</div>
-      <div class="mv-stat-lbl">Valorización anual<br>promedio en Cerritos</div>
+      <div class="mv-stat-num" id="cnt-val">0°C</div>
+      <div class="mv-stat-lbl">Temperatura promedio<br>todo el año</div>
     </div>
     <div class="mv-stat">
       <div class="mv-stat-num" id="cnt-min">0 min</div>
@@ -1159,8 +1159,8 @@
       <div class="mv-stat-lbl">Lote privado con<br>jardines y piscina</div>
     </div>
     <div class="mv-stat">
-      <div class="mv-stat-num">#1</div>
-      <div class="mv-stat-lbl">Sector más exclusivo<br>del Eje Cafetero</div>
+      <div class="mv-stat-num" id="cnt-suites">0</div>
+      <div class="mv-stat-lbl">Suites con<br>baño privado</div>
     </div>
   </div>
 </section>
@@ -1478,6 +1478,7 @@ var statsSection  = document.getElementById('mv-stats');
 var cntVal        = document.getElementById('cnt-val');
 var cntMin        = document.getElementById('cnt-min');
 var cntM2         = document.getElementById('cnt-m2');
+var cntSuites     = document.getElementById('cnt-suites');
 var statsAnimated = false;
 
 new IntersectionObserver(function(entries, obs) {
@@ -1486,15 +1487,16 @@ new IntersectionObserver(function(entries, obs) {
     statsAnimated = true;
     obs.disconnect();
     document.querySelectorAll('.mv-stat').forEach(function(s) { s.classList.add('is-visible'); });
-    var targets = { val: 12, min: 15, m2: 2000 };
+    var targets = { val: 22, min: 15, m2: 2000, suites: 3 };
     var dur     = 1800;
     var start   = Date.now();
     (function tick() {
       var p    = Math.min((Date.now() - start) / dur, 1);
       var ease = 1 - Math.pow(1 - p, 3);
-      cntVal.textContent = Math.round(targets.val * ease) + '%';
-      cntMin.textContent = Math.round(targets.min * ease) + ' min';
-      cntM2.textContent  = Math.round(targets.m2  * ease).toLocaleString('es-CO') + ' m²';
+      cntVal.textContent    = Math.round(targets.val * ease) + '°C';
+      cntMin.textContent    = Math.round(targets.min * ease) + ' min';
+      cntM2.textContent     = Math.round(targets.m2  * ease).toLocaleString('es-CO') + ' m²';
+      cntSuites.textContent = Math.round(targets.suites * ease);
       if (p < 1) requestAnimationFrame(tick);
     }());
   });
