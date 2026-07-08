@@ -482,6 +482,13 @@ const mat2   = new THREE.MeshBasicMaterial({color:0x111111, transparent:true, op
 const sphere2 = new THREE.Mesh(geo, mat2);
 scene3.add(sphere2);
 
+// Draw order fijo: sphere (nueva) abajo, sphere2 (vieja, se desvanece) encima.
+// depthTest/Write off para evitar z-fighting entre las dos esferas coincidentes.
+sphere.renderOrder  = 0;
+sphere2.renderOrder = 1;
+mat.depthTest  = false; mat.depthWrite  = false;
+mat2.depthTest = false; mat2.depthWrite = false;
+
 // ── STATE ─────────────────────────────────────────────────────────────────────
 let cur=0, yaw=0, pitch=0, tyaw=0, tpitch=0, fov=110, tfov=110;
 let drag=false, lx=0, ly=0, auto=true, mapOpen=false, calibMode=false;
@@ -620,13 +627,13 @@ function switchStyle(style){
 }
 
 function performCrossfade(newTex, style){
-  // Put current on sphere2 (background), new on sphere (foreground fading in)
+  // Vieja queda en sphere2 (encima) y se desvanece; nueva en sphere (abajo) ya opaca.
   mat2.map = mat.map;
   mat2.opacity = 1;
   mat2.needsUpdate = true;
 
   mat.map = newTex;
-  mat.opacity = 0;
+  mat.opacity = 1;
   mat.needsUpdate = true;
 
   crossfading = true;
@@ -880,18 +887,19 @@ function loop(){
     )
   );
 
-  // Crossfade animation
+  // Crossfade animation — nueva opaca abajo; vieja se desvanece completa encima (1 → 0)
   if(crossfading){
     crossfadeAlpha += dt / 0.6; // 600ms crossfade
     if(crossfadeAlpha >= 1){
       crossfadeAlpha = 1;
       crossfading = false;
       mat2.opacity = 0;
-      mat2.needsUpdate = true;
+      mat2.map = null;
+    } else {
+      mat2.opacity = 1 - crossfadeAlpha;
     }
-    mat.opacity = crossfadeAlpha;
+    mat.opacity = 1;
     mat.needsUpdate = true;
-    mat2.opacity = 1 - crossfadeAlpha * 0.5; // slight overlap for smoothness
     mat2.needsUpdate = true;
   }
 
