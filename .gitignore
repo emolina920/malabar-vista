@@ -1,0 +1,9 @@
+# Dependencias
+node_modules/
+tour/node_modules/
+
+# Renders fuente (PNGs crudos 18-36 MB) — solo se suben los JPG optimizados de estilos/web/
+tour/estilos/*.png
+
+# Config local de dev
+tour/.claude/

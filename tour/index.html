@@ -71,6 +71,23 @@ canvas{display:block;width:100%!important;height:100%!important}
 #calib-label{font-size:8px;letter-spacing:4px;color:var(--muted);text-transform:uppercase;margin-top:6px}
 #calib-room{font-size:10px;letter-spacing:2px;color:var(--text);margin-top:4px}
 #calib-tip{font-size:8px;color:rgba(201,169,110,.5);margin-top:10px;letter-spacing:1px;line-height:1.6}
+
+/* ── STYLE TOGGLE PILL ──────────────────────────────────────────────────────── */
+#style-toggle{position:fixed;bottom:80px;left:50%;transform:translateX(-50%);z-index:55;
+  display:none;align-items:center;gap:0;
+  background:rgba(10,10,8,0.85);backdrop-filter:blur(16px);
+  border:1px solid rgba(201,169,110,.2);border-radius:28px;
+  padding:3px;font-family:'Montserrat',sans-serif}
+#style-toggle.show{display:flex}
+.st-btn{padding:7px 16px;border:none;background:transparent;color:var(--muted);
+  font-size:10px;letter-spacing:1.2px;cursor:pointer;border-radius:24px;
+  transition:all .25s;font-family:inherit;white-space:nowrap;text-transform:uppercase}
+.st-btn:hover{color:var(--text)}
+.st-btn.active{background:rgba(201,169,110,.2);color:var(--gold);border:1px solid rgba(201,169,110,.35)}
+@media(max-width:480px){
+  #style-toggle{bottom:90px}
+  .st-btn{padding:6px 12px;font-size:8.5px;letter-spacing:1px}
+}
 </style>
 </head>
 <body>
@@ -111,6 +128,9 @@ canvas{display:block;width:100%!important;height:100%!important}
   <div id="mmlist"></div>
 </div>
 
+<!-- Style toggle pill -->
+<div id="style-toggle"></div>
+
 <!-- Modo calibración (tecla D) -->
 <div id="calib">
   <div id="calib-yaw">0°</div>
@@ -122,6 +142,48 @@ canvas{display:block;width:100%!important;height:100%!important}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 'use strict';
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// STYLE CONFIG — maps room index → available style textures
+// ═══════════════════════════════════════════════════════════════════════════════
+const STYLE_MAP = {
+  11: { // Sala Social
+    minimalista: 'estilos/web/salon-minimalista.jpg',
+    tropical:    'estilos/web/salon-tropical.jpg',
+  },
+  6:  { // Comedor
+    minimalista: 'estilos/web/comedor-minimalista.jpg',
+    tropical:    'estilos/web/comedor-tropical.jpg',
+  },
+  13: { // Habitación 2
+    minimalista: 'estilos/web/habitacion2-minimalista.jpg',
+    tropical:    'estilos/web/habitacion2-tropical.jpg',
+  },
+  19: { // Suite Máster · Ángulo B
+    minimalista: 'estilos/web/suite-minimalista.jpg',
+    tropical:    'estilos/web/suite-tropical.jpg',
+  },
+  2:  { // Zona BBQ (deck cerca)
+    minimalista: 'estilos/web/deck-cerca-minimalista.jpg',
+    tropical:    'estilos/web/deck-cerca-tropical.jpg',
+  },
+  1:  { // Jardín / Piscina (deck lejos)
+    minimalista: 'estilos/web/deck-lejos-minimalista.jpg',
+    tropical:    'estilos/web/deck-lejos-tropical.jpg',
+  },
+  7:  { // Cocina
+    minimalista: 'estilos/web/cocina-minimalista.jpg',
+    tropical:    'estilos/web/cocina-tropical.jpg',
+  },
+  22: { // Habitación 3
+    minimalista: 'estilos/web/habitacion3-minimalista.jpg',
+    tropical:    'estilos/web/habitacion3-tropical.jpg',
+  },
+  26: { // Baño Máster
+    minimalista: 'estilos/web/bano-minimalista.jpg',
+    tropical:    'estilos/web/bano-tropical.jpg',
+  },
+};
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // ROOMS — Mapa de la propiedad
@@ -405,29 +467,36 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 wrap.appendChild(renderer.domElement);
 
-const scene  = new THREE.Scene();
+const scene3  = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(75, innerWidth/innerHeight, .1, 1000);
 camera.position.set(0, 0, .001);
 
 const geo    = new THREE.SphereGeometry(500, 64, 40);
-geo.scale(-1, 1, 1); // invert to project inside
-const mat    = new THREE.MeshBasicMaterial({color:0x111111});
+geo.scale(-1, 1, 1);
+const mat    = new THREE.MeshBasicMaterial({color:0x111111, transparent:true});
 const sphere = new THREE.Mesh(geo, mat);
-scene.add(sphere);
+scene3.add(sphere);
+
+// Second sphere for crossfade
+const mat2   = new THREE.MeshBasicMaterial({color:0x111111, transparent:true, opacity:0});
+const sphere2 = new THREE.Mesh(geo, mat2);
+scene3.add(sphere2);
 
 // ── STATE ─────────────────────────────────────────────────────────────────────
 let cur=0, yaw=0, pitch=0, tyaw=0, tpitch=0, fov=110, tfov=110;
 let drag=false, lx=0, ly=0, auto=true, mapOpen=false, calibMode=false;
 const texCache = {};
+const styleTexCache = {};
 let hsEls = [];
+let activeStyle = 'actual';
+let crossfading = false;
+let crossfadeAlpha = 0;
 
 // ── TEXTURE LOADER ────────────────────────────────────────────────────────────
 let loaded=0;
 const total=ROOMS.length;
-
-// THREE.TextureLoader: método correcto y confiable
 const texLoader = new THREE.TextureLoader();
-texLoader.crossOrigin = ''; // necesario para file:// local
+texLoader.crossOrigin = '';
 
 function updProgress(){
   const pct = Math.round(loaded/total*100);
@@ -446,9 +515,8 @@ function loadTex(room, cb){
       if(cb) cb(tex);
       if(loaded === total) doneLoading();
     },
-    undefined, // onProgress (no necesario)
+    undefined,
     () => {
-      // onError — igual inicializa para no bloquear el visor
       texCache[room.id] = null;
       loaded++; updProgress();
       if(cb) cb(null);
@@ -457,11 +525,28 @@ function loadTex(room, cb){
   );
 }
 
+function loadStyleTex(url, cb){
+  if(styleTexCache[url] !== undefined){ if(cb) cb(styleTexCache[url]); return; }
+  texLoader.load(
+    url,
+    (tex) => { tex.minFilter = THREE.LinearFilter; styleTexCache[url] = tex; if(cb) cb(tex); },
+    undefined,
+    () => { styleTexCache[url] = null; if(cb) cb(null); }
+  );
+}
+
 function doneLoading(){
   setTimeout(()=> document.getElementById('loading').classList.add('hide'), 400);
 }
 
-// Carga primera sala de inmediato, el resto en paralelo
+// Preload style textures for a given room index
+function preloadStylesForRoom(idx){
+  const styles = STYLE_MAP[idx];
+  if(!styles) return;
+  Object.values(styles).forEach(url => loadStyleTex(url, null));
+}
+
+// Load first room immediately, rest in parallel
 loadTex(ROOMS[0], t => {
   if(t){ mat.map=t; mat.color.set(0xffffff); mat.needsUpdate=true; }
   goRoom(0, true);
@@ -474,48 +559,124 @@ function goRoom(idx, instant){
   const room = ROOMS[idx];
 
   const apply = () => {
-    cur   = idx;
+    cur = idx;
+    activeStyle = 'actual';
+
+    // Apply texture
     const t = texCache[room.id];
     if(t){ mat.map=t; mat.color.set(0xffffff); }
     else { mat.map=null; mat.color.set(0x151515); }
+    mat.opacity = 1;
     mat.needsUpdate = true;
+    mat2.opacity = 0;
+    mat2.needsUpdate = true;
+    crossfading = false;
+
     document.getElementById('room-name').textContent = room.name;
     document.getElementById('room-sub').textContent  = room.sub;
     document.getElementById('hctr').textContent      = (idx+1)+' / '+ROOMS.length;
-    if(room.startYaw !== undefined){ yaw = room.startYaw; tyaw = room.startYaw; pitch = 0; tpitch = 0; }
+
+    // FIX: Always set yaw/pitch on room change
+    if(room.startYaw !== undefined){
+      yaw = room.startYaw; tyaw = room.startYaw;
+    } else {
+      yaw = 0; tyaw = 0;
+    }
+    pitch = 0; tpitch = 0;
+
     fov = 110; tfov = 110;
     updMinimap(); updStrip(); rebuildHS();
+    updStyleToggle();
+    preloadStylesForRoom(idx);
+
     if(!instant) setTimeout(()=> document.getElementById('fade').classList.remove('in'), 80);
   };
 
   if(instant){ apply(); return; }
   document.getElementById('fade').classList.add('in');
-  setTimeout(apply, 370); // wait for fade-to-black (350ms transition + buffer)
+  setTimeout(apply, 370);
 }
 
-// ── HOTSPOT PROJECTION — usa la API de Three.js para proyección 3D exacta ────
+// ── STYLE SWITCHING with crossfade ───────────────────────────────────────────
+function switchStyle(style){
+  if(style === activeStyle) return;
+  const room = ROOMS[cur];
+  let newTex = null;
+
+  if(style === 'actual'){
+    newTex = texCache[room.id];
+  } else {
+    const styles = STYLE_MAP[cur];
+    if(!styles || !styles[style]) return;
+    newTex = styleTexCache[styles[style]];
+    if(newTex === undefined){
+      loadStyleTex(styles[style], (t) => {
+        if(t) performCrossfade(t, style);
+      });
+      return;
+    }
+  }
+  if(newTex) performCrossfade(newTex, style);
+}
+
+function performCrossfade(newTex, style){
+  // Put current on sphere2 (background), new on sphere (foreground fading in)
+  mat2.map = mat.map;
+  mat2.opacity = 1;
+  mat2.needsUpdate = true;
+
+  mat.map = newTex;
+  mat.opacity = 0;
+  mat.needsUpdate = true;
+
+  crossfading = true;
+  crossfadeAlpha = 0;
+  activeStyle = style;
+  updStyleButtons();
+}
+
+// ── STYLE TOGGLE UI ──────────────────────────────────────────────────────────
+function updStyleToggle(){
+  const toggle = document.getElementById('style-toggle');
+  const hasStyles = !!STYLE_MAP[cur];
+  toggle.classList.toggle('show', hasStyles);
+  if(!hasStyles) return;
+
+  toggle.innerHTML = '';
+  ['actual','minimalista','tropical'].forEach(s => {
+    const btn = document.createElement('button');
+    btn.className = 'st-btn' + (s === activeStyle ? ' active' : '');
+    btn.textContent = s.charAt(0).toUpperCase() + s.slice(1);
+    btn.addEventListener('click', () => switchStyle(s));
+    toggle.appendChild(btn);
+  });
+}
+
+function updStyleButtons(){
+  document.querySelectorAll('.st-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.textContent.toLowerCase() === activeStyle);
+  });
+}
+
+// ── HOTSPOT PROJECTION ───────────────────────────────────────────────────────
 function projectHS(hYaw, hPitch){
   hPitch = hPitch || 0;
   const yR = THREE.MathUtils.degToRad(hYaw);
   const pR = THREE.MathUtils.degToRad(hPitch);
 
-  // Dirección en espacio mundial para la esfera con X invertida
   const dir = new THREE.Vector3(
     -Math.sin(yR) * Math.cos(pR),
      Math.sin(pR),
     -Math.cos(yR) * Math.cos(pR)
   ).normalize();
 
-  // Proyectar con la cámara actual → NDC (-1..1)
   const ndc = dir.clone().project(camera);
 
-  // z > 1 → detrás de la cámara
   if(ndc.z > 0.999) return null;
 
   const x = ( ndc.x + 1) / 2 * innerWidth;
   const y = (-ndc.y + 1) / 2 * innerHeight;
 
-  // Fuera de pantalla con margen
   if(x < -70 || x > innerWidth+70 || y < -70 || y > innerHeight+70) return null;
   return {x, y};
 }
@@ -527,7 +688,20 @@ function rebuildHS(){
     const el = document.createElement('div');
     el.className = 'hs';
     el.innerHTML = `<div class="hs-ring"><div class="hs-dot"></div></div><div class="hs-lbl">${hs.label}</div>`;
-    el.addEventListener('click', () => goRoom(hs.to));
+
+    // Support both click and touch with proper event handling
+    const go = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      goRoom(hs.to);
+    };
+    el.addEventListener('click', go);
+    el.addEventListener('touchend', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      goRoom(hs.to);
+    }, {passive:false});
+
     document.body.appendChild(el);
     el._yaw   = hs.yaw;
     el._pitch = hs.pitch !== undefined ? hs.pitch : -22;
@@ -591,36 +765,68 @@ function updMinimap(){
 }
 
 // ── INPUT — MOUSE ─────────────────────────────────────────────────────────────
-// FIX: += para drag natural (derecha = gira derecha)
 const cvs = renderer.domElement;
 cvs.addEventListener('mousedown', e => { drag=true; lx=e.clientX; ly=e.clientY; auto=false; updAutoBtn(); });
 window.addEventListener('mousemove', e => {
   if(!drag) return;
-  tyaw  += (e.clientX - lx) * 0.18;  // FIX: era -= (invertido)
+  tyaw  += (e.clientX - lx) * 0.18;
   tpitch -= (e.clientY - ly) * 0.10;
   tpitch  = Math.max(-75, Math.min(75, tpitch));
   lx = e.clientX; ly = e.clientY;
 });
 window.addEventListener('mouseup', () => drag = false);
 
-// ── INPUT — TOUCH ─────────────────────────────────────────────────────────────
+// ── INPUT — TOUCH (improved for hotspot raycasting) ──────────────────────────
+let touchStartX=0, touchStartY=0, touchMoved=false;
+
 cvs.addEventListener('touchstart', e => {
-  drag=true; lx=e.touches[0].clientX; ly=e.touches[0].clientY; auto=false;
+  if(e.touches.length !== 1) return;
+  drag=true;
+  lx=e.touches[0].clientX; ly=e.touches[0].clientY;
+  touchStartX=lx; touchStartY=ly;
+  touchMoved=false;
+  auto=false;
 }, {passive:true});
+
 cvs.addEventListener('touchmove', e => {
-  if(!drag) return;
-  tyaw  += (e.touches[0].clientX - lx) * 0.20;  // FIX: era -=
-  tpitch -= (e.touches[0].clientY - ly) * 0.12;
+  if(!drag || e.touches.length !== 1) return;
+  const dx = e.touches[0].clientX - lx;
+  const dy = e.touches[0].clientY - ly;
+  tyaw  += dx * 0.20;
+  tpitch -= dy * 0.12;
   tpitch  = Math.max(-75, Math.min(75, tpitch));
   lx = e.touches[0].clientX; ly = e.touches[0].clientY;
+  if(Math.abs(e.touches[0].clientX - touchStartX) > 8 || Math.abs(e.touches[0].clientY - touchStartY) > 8){
+    touchMoved = true;
+  }
 }, {passive:true});
-cvs.addEventListener('touchend', () => drag = false);
+
+cvs.addEventListener('touchend', () => { drag = false; });
 
 // ── INPUT — ZOOM ──────────────────────────────────────────────────────────────
 cvs.addEventListener('wheel', e => {
   tfov = Math.max(30, Math.min(110, tfov + e.deltaY * 0.04));
   e.preventDefault();
 }, {passive:false});
+
+// ── PINCH TO ZOOM (mobile) ───────────────────────────────────────────────────
+let lastPinchDist = 0;
+cvs.addEventListener('touchstart', e => {
+  if(e.touches.length === 2){
+    const dx = e.touches[0].clientX - e.touches[1].clientX;
+    const dy = e.touches[0].clientY - e.touches[1].clientY;
+    lastPinchDist = Math.sqrt(dx*dx + dy*dy);
+  }
+}, {passive:true});
+cvs.addEventListener('touchmove', e => {
+  if(e.touches.length === 2){
+    const dx = e.touches[0].clientX - e.touches[1].clientX;
+    const dy = e.touches[0].clientY - e.touches[1].clientY;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+    tfov = Math.max(30, Math.min(110, tfov - (dist - lastPinchDist) * 0.15));
+    lastPinchDist = dist;
+  }
+}, {passive:true});
 
 // ── RESIZE ────────────────────────────────────────────────────────────────────
 window.addEventListener('resize', () => {
@@ -641,7 +847,6 @@ document.getElementById('bzi').addEventListener('click', () => tfov = Math.max(3
 document.getElementById('bzo').addEventListener('click', () => tfov = Math.min(110, tfov + 10));
 
 // ── CALIBRACIÓN — tecla D ─────────────────────────────────────────────────────
-// Muestra el yaw actual en pantalla. Gira hacia la puerta → anota el número.
 document.addEventListener('keydown', e => {
   if(e.key === 'd' || e.key === 'D'){
     calibMode = !calibMode;
@@ -661,7 +866,7 @@ const clk = new THREE.Clock();
 function loop(){
   requestAnimationFrame(loop);
   const dt = clk.getDelta();
-  if(auto && !drag) tyaw += 3 * dt; // auto-rotación hacia la derecha
+  if(auto && !drag) tyaw += 3 * dt;
   yaw   += (tyaw  - yaw)  * 0.07;
   pitch += (tpitch - pitch) * 0.07;
   fov   += (tfov  - fov)   * 0.10;
@@ -674,7 +879,23 @@ function loop(){
       0, 'YXZ'
     )
   );
-  renderer.render(scene, camera);
+
+  // Crossfade animation
+  if(crossfading){
+    crossfadeAlpha += dt / 0.6; // 600ms crossfade
+    if(crossfadeAlpha >= 1){
+      crossfadeAlpha = 1;
+      crossfading = false;
+      mat2.opacity = 0;
+      mat2.needsUpdate = true;
+    }
+    mat.opacity = crossfadeAlpha;
+    mat.needsUpdate = true;
+    mat2.opacity = 1 - crossfadeAlpha * 0.5; // slight overlap for smoothness
+    mat2.needsUpdate = true;
+  }
+
+  renderer.render(scene3, camera);
   updHS();
   updCalib();
 }
